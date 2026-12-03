@@ -77,15 +77,25 @@ server.tool(
 
 server.tool(
   "take_screenshot",
-  "Take a PNG screenshot of the currently open web page and save it to the screenshots folder.",
-  { filename: z.string().optional().describe("Optional filename like page.png") },
-  async ({ filename }) => {
+  "Take a PNG screenshot of the page (or a specific CSS selector) and save it to screenshots/.",
+  {
+    filename: z.string().optional().describe("Optional filename like page.png"),
+    selector: z.string().optional().describe("Optional CSS selector to capture only one element"),
+  },
+  async ({ filename, selector }) => {
     const p = await getPage();
     fs.mkdirSync("screenshots", { recursive: true });
     const safeName = path.basename(filename || `shot-${Date.now()}.png`).replace(/[^\w.-]/g, "_");
     const finalName = safeName.endsWith(".png") ? safeName : `${safeName}.png`;
     const filePath = path.join("screenshots", finalName);
-    await p.screenshot({ path: filePath });
+
+    const el = selector ? await p.$(selector) : null;
+    if (el) {
+      await el.screenshot({ path: filePath });
+    } else {
+      await p.screenshot({ path: filePath, fullPage: true });
+    }
+
     return {
       content: [{ type: "text", text: `Saved screenshot to ${filePath}` }],
     };
