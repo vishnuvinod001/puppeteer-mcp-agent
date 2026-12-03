@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Puppeteer MCP Agent</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; max-width: 860px; margin: 32px auto; padding: 0 16px; }
+    h1 { font-size: 1.35rem; margin-bottom: 12px; }
+    .bar { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    input, button { padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-size: 14px; }
+    #prompt { flex: 1; min-width: 260px; }
+    #model { width: 130px; }
+    button { background: #3b82f6; border-color: #3b82f6; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: wait; }
+    .tools { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+    .pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #1e293b; border: 1px solid #334155; color: #93c5fd; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+    .label { font-size: 12px; font-weight: 700; color: #38bdf8; margin-bottom: 4px; }
+    pre { margin: 0; white-space: pre-wrap; font-size: 13px; color: #cbd5e1; }
+    img { max-width: 100%; border-radius: 8px; margin-top: 8px; border: 1px solid #475569; }
+    .answer { border-color: #22c55e; }
+    .answer .label { color: #4ade80; }
+    .error { border-color: #ef4444; color: #fca5a5; }
+  </style>
+</head>
+<body>
+  <h1>Puppeteer + MCP + Ollama Agent</h1>
+  <form id="form" class="bar">
+    <input id="prompt" value="Open https://example.com, take a screenshot, and summarize it." />
+    <input id="model" value="qwen2.5:3b" title="Ollama model" />
+    <button id="btn" type="submit">Run</button>
+  </form>
+  <div id="tools" class="tools"></div>
+  <div id="log"></div>
+
+  <script>
+    const form = document.getElementById("form");
+    const btn = document.getElementById("btn");
+    const toolsEl = document.getElementById("tools");
+    const logEl = document.getElementById("log");
+
+    function addCard(label, text, cls = "", imgSrc = "") {
+      const div = document.createElement("div");
+      div.className = "card " + cls;
+      div.innerHTML = `<div class="label">${label}</div><pre></pre>`;
+      div.querySelector("pre").textContent = text;
+      if (imgSrc) {
+        const img = document.createElement("img");
+        img.src = imgSrc + "?t=" + Date.now();
+        div.appendChild(img);
+      }
+      logEl.appendChild(div);
+    }
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      toolsEl.innerHTML = "";
+      logEl.innerHTML = "";
+      btn.disabled = true;
+
+      const prompt = document.getElementById("prompt").value.trim();
+      const model = document.getElementById("model").value.trim();
+      const es = new EventSource(`/api/run?prompt=${encodeURIComponent(prompt)}&model=${encodeURIComponent(model)}`);
+
+      es.onmessage = (ev) => {
+        const d = JSON.parse(ev.data);
+        if (d.type === "tools") {
+          toolsEl.innerHTML = d.tools.map((t) => `<span class="pill">MCP: ${t}</span>`).join("");
+        } else if (d.type === "step") {
+          addCard(`Step ${d.step} → Ollama picked ${d.tool}`, JSON.stringify(d.args));
+        } else if (d.type === "result") {
+          addCard("MCP Result", d.text.slice(0, 500) + (d.text.length > 500 ? "..." : ""), "", d.screenshot);
+        } else if (d.type === "answer") {
+          addCard("Final Answer", d.text, "answer");
+        } else if (d.type === "error") {
+          addCard("Error", d.message, "error");
+        } else if (d.type === "done") {
+          btn.disabled = false;
+          es.close();
+        }
+      };
+
+      es.onerror = () => {
+        btn.disabled = false;
+        es.close();
+      };
+    });
+  </script>
+</body>
+</html>

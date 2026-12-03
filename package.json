@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "tsx client.ts",
-    "server": "tsx server.ts"
+    "server": "tsx server.ts",
+    "web": "tsx web.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
