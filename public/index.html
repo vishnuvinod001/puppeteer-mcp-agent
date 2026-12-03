@@ -7,14 +7,15 @@
   <style>
     body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; max-width: 860px; margin: 32px auto; padding: 0 16px; }
     h1 { font-size: 1.35rem; margin-bottom: 12px; }
-    .bar { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .bar { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
     input, button { padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-size: 14px; }
     #prompt { flex: 1; min-width: 260px; }
     #model { width: 130px; }
     button { background: #3b82f6; border-color: #3b82f6; font-weight: 600; cursor: pointer; }
     button:disabled { opacity: 0.5; cursor: wait; }
-    .tools { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tools { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
     .pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #1e293b; border: 1px solid #334155; color: #93c5fd; }
+    #status { font-size: 13px; color: #fbbf24; margin-bottom: 12px; min-height: 18px; }
     .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
     .label { font-size: 12px; font-weight: 700; color: #38bdf8; margin-bottom: 4px; }
     pre { margin: 0; white-space: pre-wrap; font-size: 13px; color: #cbd5e1; }
@@ -32,12 +33,14 @@
     <button id="btn" type="submit">Run</button>
   </form>
   <div id="tools" class="tools"></div>
+  <div id="status"></div>
   <div id="log"></div>
 
   <script>
     const form = document.getElementById("form");
     const btn = document.getElementById("btn");
     const toolsEl = document.getElementById("tools");
+    const statusEl = document.getElementById("status");
     const logEl = document.getElementById("log");
 
     function addCard(label, text, cls = "", imgSrc = "") {
@@ -57,6 +60,7 @@
       e.preventDefault();
       toolsEl.innerHTML = "";
       logEl.innerHTML = "";
+      statusEl.textContent = "Starting...";
       btn.disabled = true;
 
       const prompt = document.getElementById("prompt").value.trim();
@@ -65,7 +69,9 @@
 
       es.onmessage = (ev) => {
         const d = JSON.parse(ev.data);
-        if (d.type === "tools") {
+        if (d.type === "status") {
+          statusEl.textContent = d.text;
+        } else if (d.type === "tools") {
           toolsEl.innerHTML = d.tools.map((t) => `<span class="pill">MCP: ${t}</span>`).join("");
         } else if (d.type === "step") {
           addCard(`Step ${d.step} → Ollama picked ${d.tool}`, JSON.stringify(d.args));
@@ -76,12 +82,14 @@
         } else if (d.type === "error") {
           addCard("Error", d.message, "error");
         } else if (d.type === "done") {
+          statusEl.textContent = "";
           btn.disabled = false;
           es.close();
         }
       };
 
       es.onerror = () => {
+        statusEl.textContent = "";
         btn.disabled = false;
         es.close();
       };

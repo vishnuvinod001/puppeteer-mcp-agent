@@ -54,7 +54,7 @@ server.tool(
       if (paragraphs.length > 0) return paragraphs.join("\n\n");
       return (document.body?.innerText || "").trim();
     });
-    const trimmed = text.slice(0, 4000);
+    const trimmed = text.slice(0, 1800);
     return {
       content: [{ type: "text", text: trimmed || "(Page has no visible text)" }],
     };
@@ -69,7 +69,7 @@ server.tool(
     const p = await getPage();
     const links = await p.evaluate(() =>
       Array.from(document.querySelectorAll("a[href]"))
-        .slice(0, 25)
+        .slice(0, 10)
         .map((a) => ({
           text: (a.textContent || "").trim().slice(0, 60),
           href: (a as HTMLAnchorElement).href,

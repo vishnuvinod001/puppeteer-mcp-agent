@@ -19,6 +19,7 @@ async function runAgent(prompt: string, model: string, res: http.ServerResponse)
   const client = new Client({ name: "ollama-mcp-web", version: "1.0.0" });
 
   try {
+    sendEvent(res, { type: "status", text: "Connecting to MCP server..." });
     await client.connect(transport);
     const { tools } = await client.listTools();
     sendEvent(res, { type: "tools", tools: tools.map((t) => t.name) });
@@ -42,6 +43,8 @@ async function runAgent(prompt: string, model: string, res: http.ServerResponse)
     ];
 
     for (let step = 1; step <= 6; step++) {
+      sendEvent(res, { type: "status", text: `Step ${step}: ${model} is thinking...` });
+
       const r = await fetch(OLLAMA_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -61,6 +64,7 @@ async function runAgent(prompt: string, model: string, res: http.ServerResponse)
       for (const call of msg.tool_calls) {
         const { name, arguments: args } = call.function;
         sendEvent(res, { type: "step", step, tool: name, args });
+        sendEvent(res, { type: "status", text: `Running MCP tool: ${name}...` });
 
         const result = await client.callTool({ name, arguments: args });
         const text = (result.content as Array<{ type: string; text?: string }>)
