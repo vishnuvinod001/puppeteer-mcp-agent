@@ -2,14 +2,13 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 const OLLAMA_URL = process.env.OLLAMA_URL || "http://localhost:11434/api/chat";
-const MODEL = process.env.OLLAMA_MODEL || "qwen2.5:1.5b";
+const MODEL = process.env.OLLAMA_MODEL || "qwen2.5:3b";
 
 async function main() {
   const prompt =
     process.argv.slice(2).join(" ") ||
     "Open https://example.com, read its text, and list any links on the page.";
 
-  // 1. Connect to our Puppeteer MCP server over stdio
   const transport = new StdioClientTransport({
     command: "npx",
     args: ["tsx", "server.ts"],
@@ -17,7 +16,6 @@ async function main() {
   const client = new Client({ name: "ollama-mcp-client", version: "1.0.0" });
   await client.connect(transport);
 
-  // 2. Discover tools dynamically from the MCP server
   const { tools } = await client.listTools();
   console.log("[MCP] Tools discovered:", tools.map((t) => t.name).join(", "));
 
@@ -33,12 +31,12 @@ async function main() {
   const messages: Array<{ role: string; content: string; tool_calls?: any[] }> = [
     {
       role: "system",
-      content: "You are a web agent. Use the provided browser tools to answer the user's request.",
+      content:
+        "You are a web agent. Use the provided browser tools to answer the user's request. Never print tool calls as JSON text—always invoke them directly.",
     },
     { role: "user", content: prompt },
   ];
 
-  // 3. Agent loop: Ollama picks tools -> MCP runs them -> feed results back
   for (let step = 1; step <= 6; step++) {
     const res = await fetch(OLLAMA_URL, {
       method: "POST",
@@ -76,6 +74,7 @@ async function main() {
   }
 
   await transport.close();
+  process.exit(0);
 }
 
 main().catch((err) => {
