@@ -32,7 +32,7 @@ async function main() {
     {
       role: "system",
       content:
-        "You are a web agent. Use the provided browser tools to answer the user's request. Never print tool calls as JSON text—always invoke them directly.",
+        "You are a web agent. Call ONE tool at a time and wait for its result before choosing the next step. Never print tool calls as JSON text—always invoke them directly.",
     },
     { role: "user", content: prompt },
   ];

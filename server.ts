@@ -22,6 +22,7 @@ async function getPage(): Promise<Page> {
   }
   if (!page) {
     page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 800 });
   }
   return page;
 }
@@ -42,11 +43,17 @@ server.tool(
 
 server.tool(
   "get_page_text",
-  "Extract visible text from the currently open web page.",
+  "Extract the main readable article paragraphs from the currently open web page.",
   {},
   async () => {
     const p = await getPage();
-    const text = await p.evaluate(() => document.body?.innerText || "");
+    const text = await p.evaluate(() => {
+      const paragraphs = Array.from(document.querySelectorAll("main p, article p, p"))
+        .map((el) => (el.textContent || "").trim())
+        .filter((t) => t.length > 20);
+      if (paragraphs.length > 0) return paragraphs.join("\n\n");
+      return (document.body?.innerText || "").trim();
+    });
     const trimmed = text.slice(0, 4000);
     return {
       content: [{ type: "text", text: trimmed || "(Page has no visible text)" }],
@@ -77,10 +84,10 @@ server.tool(
 
 server.tool(
   "take_screenshot",
-  "Take a PNG screenshot of the page (or a specific CSS selector) and save it to screenshots/.",
+  "Take a PNG screenshot of the current viewport (or an optional CSS selector) and save it to screenshots/.",
   {
     filename: z.string().optional().describe("Optional filename like page.png"),
-    selector: z.string().optional().describe("Optional CSS selector to capture only one element"),
+    selector: z.string().optional().describe("Optional CSS selector to capture one element"),
   },
   async ({ filename, selector }) => {
     const p = await getPage();
@@ -89,11 +96,18 @@ server.tool(
     const finalName = safeName.endsWith(".png") ? safeName : `${safeName}.png`;
     const filePath = path.join("screenshots", finalName);
 
-    const el = selector ? await p.$(selector) : null;
-    if (el) {
+    if (selector) {
+      const el = await p.$(selector);
+      if (!el) {
+        return {
+          content: [
+            { type: "text", text: `Selector "${selector}" not found. Call take_screenshot without selector instead.` },
+          ],
+        };
+      }
       await el.screenshot({ path: filePath });
     } else {
-      await p.screenshot({ path: filePath, fullPage: true });
+      await p.screenshot({ path: filePath, fullPage: false });
     }
 
     return {
