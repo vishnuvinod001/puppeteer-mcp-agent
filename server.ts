@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import puppeteer, { Browser, Page } from "puppeteer";
+import puppeteer, { Browser, ElementHandle, Page } from "puppeteer";
 import { z } from "zod";
 import fs from "node:fs";
 import path from "node:path";
@@ -43,39 +43,52 @@ server.tool(
 
 server.tool(
   "get_page_text",
-  "Extract the main readable article paragraphs from the currently open web page.",
-  {},
-  async () => {
+  "Extract visible text from the current page. Pass an optional query to jump directly to a matching section.",
+  { query: z.string().optional().describe("Optional keyword or name to search for on the page, e.g. 'India'") },
+  async ({ query }) => {
     const p = await getPage();
-    const text = await p.evaluate(() => {
-      const paragraphs = Array.from(document.querySelectorAll("main p, article p, p"))
-        .map((el) => (el.textContent || "").trim())
-        .filter((t) => t.length > 20);
-      if (paragraphs.length > 0) return paragraphs.join("\n\n");
-      return (document.body?.innerText || "").trim();
+    const fullText = await p.evaluate(() => {
+      const root = document.querySelector("main, article, #mw-content-text, body") as HTMLElement | null;
+      return (root?.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
     });
-    const trimmed = text.slice(0, 1800);
+
+    let output: string;
+    if (query) {
+      const idx = fullText.toLowerCase().indexOf(query.toLowerCase());
+      if (idx === -1) {
+        output = `Text "${query}" not found on page. Top of page:\n\n${fullText.slice(0, 800)}`;
+      } else {
+        const start = Math.max(0, idx - 200);
+        output = fullText.slice(start, start + 1800);
+      }
+    } else {
+      output = fullText.slice(0, 1800);
+    }
+
     return {
-      content: [{ type: "text", text: trimmed || "(Page has no visible text)" }],
+      content: [{ type: "text", text: output || "(Page has no visible text)" }],
     };
   }
 );
 
 server.tool(
   "get_links",
-  "List clickable links (label and URL) from the currently open web page.",
-  {},
-  async () => {
+  "List clickable links (label and URL) from the current page. Pass an optional query to filter links.",
+  { query: z.string().optional().describe("Optional keyword to filter link text or URL") },
+  async ({ query }) => {
     const p = await getPage();
-    const links = await p.evaluate(() =>
-      Array.from(document.querySelectorAll("a[href]"))
-        .slice(0, 10)
+    const links = await p.evaluate((q) => {
+      const needle = (q || "").toLowerCase();
+      return Array.from(document.querySelectorAll("a[href]"))
         .map((a) => ({
           text: (a.textContent || "").trim().slice(0, 60),
           href: (a as HTMLAnchorElement).href,
         }))
         .filter((l) => l.text && l.href.startsWith("http"))
-    );
+        .filter((l) => !needle || l.text.toLowerCase().includes(needle) || l.href.toLowerCase().includes(needle))
+        .slice(0, 10);
+    }, query);
+
     return {
       content: [{ type: "text", text: JSON.stringify(links, null, 2) }],
     };
@@ -84,12 +97,13 @@ server.tool(
 
 server.tool(
   "take_screenshot",
-  "Take a PNG screenshot of the current viewport (or an optional CSS selector) and save it to screenshots/.",
+  "Take a PNG screenshot of the viewport, or target a specific element with selector and optional text match.",
   {
-    filename: z.string().optional().describe("Optional filename like page.png"),
-    selector: z.string().optional().describe("Optional CSS selector to capture one element"),
+    filename: z.string().optional().describe("Optional filename like india.png"),
+    selector: z.string().optional().describe("Optional CSS selector, e.g. '.country'"),
+    text: z.string().optional().describe("Optional text inside the matched selector, e.g. 'India'"),
   },
-  async ({ filename, selector }) => {
+  async ({ filename, selector, text }) => {
     const p = await getPage();
     fs.mkdirSync("screenshots", { recursive: true });
     const safeName = path.basename(filename || `shot-${Date.now()}.png`).replace(/[^\w.-]/g, "_");
@@ -97,15 +111,32 @@ server.tool(
     const filePath = path.join("screenshots", finalName);
 
     if (selector) {
-      const el = await p.$(selector);
-      if (!el) {
+      const candidates = await p.$$(selector);
+      if (candidates.length === 0) {
         return {
-          content: [
-            { type: "text", text: `Selector "${selector}" not found. Call take_screenshot without selector instead.` },
-          ],
+          content: [{ type: "text", text: `Selector "${selector}" not found.` }],
         };
       }
-      await el.screenshot({ path: filePath });
+
+      let target: ElementHandle<Element> | null = candidates[0];
+      if (text) {
+        target = null;
+        const needle = text.toLowerCase();
+        for (const el of candidates) {
+          const content = await el.evaluate((n) => (n as HTMLElement).innerText || n.textContent || "");
+          if (content.toLowerCase().includes(needle)) {
+            target = el;
+            break;
+          }
+        }
+        if (!target) {
+          return {
+            content: [{ type: "text", text: `No "${selector}" element containing "${text}" found.` }],
+          };
+        }
+      }
+
+      await target.screenshot({ path: filePath });
     } else {
       await p.screenshot({ path: filePath, fullPage: false });
     }
